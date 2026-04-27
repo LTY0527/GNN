@@ -20,9 +20,13 @@ data/Planetoid/
 outputs/*
 !outputs/tables/
 outputs/tables/*.tmp
+!outputs/paper_figures/
+!outputs/paper_figures/**
+!outputs/selected_logs/
+!outputs/selected_logs/**
 outputs/checkpoints/
 outputs/logs/
 outputs/predictions/
 
 results/*
-!results/.gitkeep
+!results/*.csv
