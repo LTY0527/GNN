@@ -1,3 +1,3 @@
-dataset,gat,gcn,graphsage,mlp
-CiteSeer,0.7074,0.7156,0.7078,0.599
-Cora,0.8204,0.819,0.8006,0.5964
+dataset,gat,gcn,gcn (degree-shuffle),graphsage,mlp
+CiteSeer,0.7074,0.7156,0.405,0.7078,0.599
+Cora,0.8204,0.819,0.4098,0.8006,0.5964

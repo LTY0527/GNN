@@ -20,6 +20,8 @@ def load_run_records() -> list[dict]:
             {
                 "dataset": config["dataset"],
                 "model": config["model"],
+                "edge_perturbation": config.get("edge_perturbation", "none"),
+                "edge_swap_ratio": config.get("edge_swap_ratio", 0.0),
                 "run_seed": metrics["seed"],
                 "test_accuracy": metrics["test_accuracy"],
                 "test_macro_f1": metrics["test_macro_f1"],
@@ -39,11 +41,11 @@ def main() -> None:
     if not records:
         raise SystemExit("No experiment logs found in outputs/logs.")
 
-    run_frame = pd.DataFrame(records).sort_values(["dataset", "model", "run_seed"])
+    run_frame = pd.DataFrame(records).sort_values(["dataset", "model", "edge_perturbation", "run_seed"])
     run_frame.to_csv(TABLE_DIR / "all_runs_detailed.csv", index=False)
 
     summary = (
-        run_frame.groupby(["dataset", "model"], as_index=False)
+        run_frame.groupby(["dataset", "model", "edge_perturbation"], as_index=False)
         .agg(
             test_accuracy_mean=("test_accuracy", "mean"),
             test_accuracy_std=("test_accuracy", "std"),
@@ -53,16 +55,22 @@ def main() -> None:
             best_epoch_mean=("best_epoch", "mean"),
             runtime_sec_mean=("runtime_sec", "mean"),
             avg_epoch_time_sec_mean=("avg_epoch_time_sec", "mean"),
+            edge_swap_ratio_mean=("edge_swap_ratio", "mean"),
             runs=("run_seed", "count"),
         )
         .fillna(0.0)
     )
     summary.to_csv(TABLE_DIR / "comparison_summary.csv", index=False)
 
-    accuracy_pivot = summary.pivot(index="dataset", columns="model", values="test_accuracy_mean").round(4)
+    summary["experiment"] = summary.apply(
+        lambda row: row["model"] if row["edge_perturbation"] == "none" else f'{row["model"]} ({row["edge_perturbation"]})',
+        axis=1,
+    )
+
+    accuracy_pivot = summary.pivot(index="dataset", columns="experiment", values="test_accuracy_mean").round(4)
     accuracy_pivot.to_csv(TABLE_DIR / "comparison_accuracy_pivot.csv")
 
-    f1_pivot = summary.pivot(index="dataset", columns="model", values="test_macro_f1_mean").round(4)
+    f1_pivot = summary.pivot(index="dataset", columns="experiment", values="test_macro_f1_mean").round(4)
     f1_pivot.to_csv(TABLE_DIR / "comparison_macro_f1_pivot.csv")
 
 

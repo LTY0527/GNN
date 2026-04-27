@@ -8,7 +8,7 @@ import pandas as pd
 import torch
 import torch.nn.functional as F
 
-from src.data import get_mask, load_planetoid_dataset
+from src.data import degree_preserving_edge_shuffle, get_mask, load_planetoid_dataset
 from src.models import build_model
 from src.utils import (
     classification_metrics,
@@ -35,6 +35,13 @@ def snapshot_masks(data, split_index: int) -> dict[str, torch.Tensor]:
         split_name: get_mask(data, split_name, split_index)
         for split_name in ["train", "val", "test"]
     }
+
+
+def experiment_name(config) -> str:
+    suffix = config.model
+    if config.edge_perturbation != "none":
+        suffix = f"{suffix}_{config.edge_perturbation}"
+    return f"{config.dataset}_{suffix}"
 
 
 def train_one_epoch(model, data, train_mask, optimizer):
@@ -78,6 +85,8 @@ def single_run(config, run_idx: int) -> dict:
     dataset = load_planetoid_dataset(config.dataset, config.data_root, config.split)
     device = resolve_device(config.device)
     data = dataset[0].to(device)
+    if config.edge_perturbation == "degree-shuffle":
+        data = degree_preserving_edge_shuffle(data, seed=run_seed, swap_ratio=config.edge_swap_ratio)
     masks = snapshot_masks(data, config.split_index)
     model = build_model(config, dataset).to(device)
     optimizer = torch.optim.Adam(
@@ -91,7 +100,8 @@ def single_run(config, run_idx: int) -> dict:
     best_val_loss = float("inf")
     best_epoch = -1
     best_state_dict = None
-    checkpoint_path = Path("outputs/checkpoints") / f"{config.dataset}_{config.model}_run{run_idx}_best.pt"
+    run_stem = f"{experiment_name(config)}_run{run_idx}"
+    checkpoint_path = Path("outputs/checkpoints") / f"{run_stem}_best.pt"
     start = time.perf_counter()
     for epoch in range(config.epochs):
         losses.append(train_one_epoch(model, data, masks["train"], optimizer))
@@ -125,13 +135,19 @@ def single_run(config, run_idx: int) -> dict:
     metrics["best_val_accuracy"] = best_val_accuracy
     metrics["best_val_loss"] = best_val_loss
     metrics["seed"] = run_seed
+    metrics["edge_perturbation"] = config.edge_perturbation
+    metrics["edge_swap_ratio"] = config.edge_swap_ratio
+    metrics["num_edges"] = int(data.edge_index.size(1))
+    if config.edge_perturbation == "degree-shuffle":
+        metrics["degree_shuffle_swaps"] = int(getattr(data, "degree_shuffle_swaps", 0))
+        metrics["degree_shuffle_attempts"] = int(getattr(data, "degree_shuffle_attempts", 0))
 
     if config.save_curve:
-        curve_path = Path("outputs/figures") / f"{config.dataset}_{config.model}_run{run_idx}_loss.png"
+        curve_path = Path("outputs/figures") / f"{run_stem}_loss.png"
         save_loss_curve(losses, curve_path, f"{config.model.upper()} on {config.dataset}")
 
     if config.save_tsne:
-        tsne_path = Path("outputs/figures") / f"{config.dataset}_{config.model}_run{run_idx}_tsne.png"
+        tsne_path = Path("outputs/figures") / f"{run_stem}_tsne.png"
         save_tsne_plot(
             eval_bundle["embeddings"].numpy(),
             data.y.detach().cpu().numpy(),
@@ -142,7 +158,7 @@ def single_run(config, run_idx: int) -> dict:
 
     if config.save_confusion_matrix:
         test_mask_cpu = masks["test"].detach().cpu()
-        confusion_path = Path("outputs/figures") / f"{config.dataset}_{config.model}_run{run_idx}_confusion.png"
+        confusion_path = Path("outputs/figures") / f"{run_stem}_confusion.png"
         save_confusion_matrix(
             data.y.detach().cpu().numpy()[test_mask_cpu.numpy()],
             eval_bundle["preds"].numpy()[test_mask_cpu.numpy()],
@@ -159,12 +175,12 @@ def single_run(config, run_idx: int) -> dict:
             }
         )
         prediction_frame.to_csv(
-            Path("outputs/predictions") / f"{config.dataset}_{config.model}_run{run_idx}_predictions.csv",
+            Path("outputs/predictions") / f"{run_stem}_predictions.csv",
             index=False,
         )
 
     save_json(
-        Path("outputs/logs") / f"{config.dataset}_{config.model}_run{run_idx}.json",
+        Path("outputs/logs") / f"{run_stem}.json",
         {
             "config": {**config.to_dict(), "resolved_device": str(device)},
             "metrics": metrics,
@@ -177,14 +193,15 @@ def single_run(config, run_idx: int) -> dict:
 
 def summarize_runs(config, run_metrics: list[dict]) -> pd.DataFrame:
     frame = pd.DataFrame(run_metrics)
+    numeric_frame = frame.select_dtypes(include="number")
     summary = pd.DataFrame(
         {
-            "metric": frame.columns,
-            "mean": frame.mean(axis=0).values,
-            "std": frame.std(axis=0).fillna(0.0).values,
+            "metric": numeric_frame.columns,
+            "mean": numeric_frame.mean(axis=0).values,
+            "std": numeric_frame.std(axis=0).fillna(0.0).values,
         }
     )
-    output_path = Path("results") / f"{config.dataset}_{config.model}_summary.csv"
+    output_path = Path("results") / f"{experiment_name(config)}_summary.csv"
     summary.to_csv(output_path, index=False)
     return summary
 
@@ -195,7 +212,10 @@ def run_experiment(config) -> None:
     summary = summarize_runs(config, all_metrics)
 
     print("=" * 72)
-    print(f"model={config.model} dataset={config.dataset} split={config.split} runs={config.runs}")
+    print(
+        f"model={config.model} dataset={config.dataset} split={config.split} "
+        f"edge_perturbation={config.edge_perturbation} runs={config.runs}"
+    )
     for row in summary.itertuples(index=False):
         print(f"{row.metric}: mean={row.mean:.4f}, std={row.std:.4f}")
     print("=" * 72)

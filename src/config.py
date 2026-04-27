@@ -11,6 +11,8 @@ class ExperimentConfig:
     data_root: str = "data"
     split: str = "public"
     split_index: int = 0
+    edge_perturbation: str = "none"
+    edge_swap_ratio: float = 1.0
     hidden_dim: int = 64
     dropout: float = 0.5
     lr: float = 0.01
@@ -36,6 +38,8 @@ def parse_args() -> ExperimentConfig:
     parser.add_argument("--data-root", default="data")
     parser.add_argument("--split", choices=["public", "full", "geom-gcn", "random"], default="public")
     parser.add_argument("--split-index", type=int, default=0)
+    parser.add_argument("--edge-perturbation", choices=["none", "degree-shuffle"], default="none")
+    parser.add_argument("--edge-swap-ratio", type=float, default=1.0)
     parser.add_argument("--hidden-dim", type=int, default=64)
     parser.add_argument("--dropout", type=float, default=0.5)
     parser.add_argument("--lr", type=float, default=0.01)
@@ -64,6 +68,8 @@ def parse_args() -> ExperimentConfig:
         data_root=args.data_root,
         split=args.split,
         split_index=args.split_index,
+        edge_perturbation=args.edge_perturbation,
+        edge_swap_ratio=args.edge_swap_ratio,
         hidden_dim=args.hidden_dim,
         dropout=args.dropout,
         lr=args.lr,
